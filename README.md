@@ -22,6 +22,10 @@ Sample questions:
 
 ## How it works
 
+![SmileyFaceSupport architectural diagram](architectural_diagram.png)
+
+The architectural diagram shows the parent graph, HR and IT subgraphs, escalation path, and how messages and history move between them.
+
 Startup loads both knowledge bases into an in-memory Qdrant index. That index lives only in the running process, so the app rebuilds it every time it starts.
 
 Each user turn goes through this flow:
@@ -36,11 +40,29 @@ Each user turn goes through this flow:
 
 The graph is built with LangGraph. Conversation state is stored with an in-memory checkpointer.
 
+Ticket lookup and ticket creation use the Notion **IT Issue Database**. Issue IDs look like `IBD-8`.
+
+![Notion IT Issue Database](resources/notion_database_screenshot.png)
+
+## Notion MCP server
+
+Ticket tools do not call the Notion HTTP API directly. They start the official Notion MCP server as a local child process and talk to it over **stdio**.
+
+When a lookup or create request runs, the app launches:
+
+```bash
+npx -y @notionhq/notion-mcp-server
+```
+
+The MCP client uses `transport: "stdio"`. The server reads `NOTION_TOKEN` from the process environment, exposes Notion tools to a short-lived GPT-4o agent, and exits when that ticket request finishes. There is no separate Notion MCP service to start by hand, and the server does not listen on a network port.
+
+Node.js and `npx` must be installed so this local stdio server can start. The first ticket request may download `@notionhq/notion-mcp-server`.
+
 ## Requirements
 
 - Python 3.12 or later
 - [uv](https://docs.astral.sh/uv/)
-- Node.js and `npx`, used to start the Notion MCP server
+- Node.js and `npx`, used to start the local Notion MCP stdio server
 - An OpenAI API key
 - LangSmith, Hugging Face, and Notion credentials
 
@@ -173,6 +195,9 @@ The DeepEval pass threshold is `0.7`. Faithfulness and hallucination use OpenAI 
 ```text
 smileyface_support/
 ├── hr_policy.json          HR knowledge base
+├── architectural_diagram.png  Graph, subgraph, and history workflow
+├── resources/
+│   └── notion_database_screenshot.png  Notion IT Issue Database screenshot
 ├── pyproject.toml          Project dependencies
 ├── uv.lock                 Locked dependency versions
 ├── .env.example            Template for local secrets
@@ -195,6 +220,6 @@ smileyface_support/
 
 - **The app exits at startup.** Confirm `OPENAI_API_KEY` is set in `.env`.
 - **Knowledge-base load fails.** Check network access to Hugging Face and that `hr_policy.json` is in the project root.
-- **Ticket tools fail.** Confirm Node.js is installed and the Notion token and database settings are in `.env`. Restart the app after changing `.env`.
+- **Ticket tools fail.** Confirm Node.js and `npx` are installed, and that the Notion token and database settings are in `.env`. The app starts `@notionhq/notion-mcp-server` locally over stdio when a ticket tool runs. Restart the app after changing `.env`.
 - **PII is not redacted.** Install `en_core_web_lg` and restart.
 - **LangSmith tracing is off.** Add `LANGCHAIN_API_KEY` or `LANGSMITH_API_KEY`.
